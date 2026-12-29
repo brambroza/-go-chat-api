@@ -3,7 +3,7 @@
 // default namespace เดิมที่ CRM web ใช้ (joinRoom/ReceiveNotification/localchat)
 // → ห้ามแตะ contract เดิม · ทุกอย่างของ NIS อยู่ในไฟล์นี้เท่านั้น
 //
-// contract v2 (ตรงกับ RN NIS-OnsiteService src/api/socket.ts) — v1 + PDF attachment (ยัง backward compatible):
+// contract v2 (ตรงกับ RN NIS-OnsiteService src/api/socket.ts + CRM src/actions/nis/nis-chat.ts) — v1 + ไฟล์แนบ (ยัง backward compatible):
 //   handshake auth: { token (JWT coreapi), cmpid, fullName }
 //   client→server: nis:chat:join/leave {ticketId}
 //                  nis:chat:send {ticketId,text,tempId,attachmentUrl?,attachmentName?,attachmentType?} (ack)
@@ -12,7 +12,7 @@
 //                    → attachment* เป็น null เมื่อไม่มีไฟล์แนบ
 //                  nis:notify {type,ticketId,title,body,at} (ยิงจาก internal notify endpoint)
 //   rooms: nischat_{cmpid}_{ticketId} · nisuser_{cmpid}_{userlogin} (auto-join ตอน connect)
-//   อัปโหลดไฟล์แนบ (PDF เท่านั้น) ก่อนส่ง: POST /api/nis/chat/:ticketId/upload (nisauth) → {ok,url,fileName}
+//   อัปโหลดไฟล์แนบ (รูป / PDF / เอกสาร — allowlist ใน nis.routes.js) ก่อนส่ง: POST /api/nis/chat/:ticketId/upload (nisauth) → {ok,url,fileName}
 //     แล้วค่อยส่ง attachmentUrl/attachmentName ผ่าน nis:chat:send (ดู nis.routes.js/nisrealtime.controller.js)
 //
 // identity: sender มาจาก JWT (decoded.sub) เท่านั้น — ห้ามรับจาก client payload
@@ -21,6 +21,7 @@
 // ══════════════════════════════════════════════════════════════════
 const { verifyNisToken } = require("../utils/nisjwt.util");
 const { saveMessage } = require("../services/nischat.service");
+const { notifyChatPush } = require("../services/nispush.service");
 
 const MAX_TEXT_LEN = 2000;
 const MAX_ID_LEN = 50;
@@ -128,6 +129,15 @@ function registerNisNamespace(io) {
         // broadcast ให้คนอื่นในห้อง (ผู้ส่งได้ผลผ่าน ack — ไม่ echo)
         socket.to(chatRoom(cmpid, ticketId)).emit("nis:chat:message", msg);
         done({ ok: true, id: saved.id, at: saved.at });
+        // push แจ้งผู้ที่ปิดแอป/อยู่ background (coreapi เลือกผู้รับ + กันซ้ำ) — ไม่รอ ไม่กระทบ ack
+        void notifyChatPush({
+          cmpid,
+          ticketId,
+          sender: username,
+          senderName: fullName,
+          text,
+          hasAttachment: !!attachmentUrl,
+        });
       } catch (err) {
         console.error("[nis] chat:send error:", err);
         done({ ok: false, error: "internal error" });

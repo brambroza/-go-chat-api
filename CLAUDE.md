@@ -66,7 +66,7 @@ LINE OA / FB / Shopee / Lazada / TikTok / WhatsApp   (webhook เข้า)
 | `/api/dashboard` | `config.routes.js` | `authMiddleware` |
 | `/api/line` | `line.routes.js` | **ไม่มี** — webhook + LIFF endpoint |
 | `/api/service` | `service.router.js` | **ไม่มี** |
-| `/api/nis` | `nis.routes.js` | `nisauth` (JWT coreapi) ยกเว้น `/realtime/notify` = header `x-internal-secret` (รวม `POST /chat/:ticketId/upload` — อัปโหลดไฟล์แนบ PDF, `nisauth` เหมือนกัน) |
+| `/api/nis` | `nis.routes.js` | `nisauth` (JWT coreapi) ยกเว้น `/realtime/notify` = header `x-internal-secret` (รวม `POST /chat/:ticketId/upload` — อัปโหลดไฟล์แนบ รูป/PDF/เอกสาร, `nisauth` เหมือนกัน) |
 | `/api/{fb,whatsapp,shopee,lazada,tiktok}` | ตามชื่อไฟล์ | verify token ของแต่ละแพลตฟอร์ม |
 
 ที่ไม่มี auth คือ**ของเดิมที่ตั้งใจไว้แบบนั้น** (platform เรียกเข้ามาเอง / LIFF ยิงจากเบราว์เซอร์ผู้ใช้)
@@ -89,7 +89,7 @@ Socket.IO path = `/socketionode` (ตรงกับ client ฝั่ง React) 
 | client↔server | `JoinTicketGroup` / `LeaveTicketGroup` / `SendMessage` | ticket task reply hub (`localchat.controller.js`) |
 | server→client | `ReceiveTicketTaskReply{CmpId}{TicketId}{RouteId}{RemindId}` | ชื่อ event ประกอบจาก field ของ message — ต่อ string ตรงกับ CRM |
 
-### 3.2 Namespace `/nis` — RN app (`NIS-OnsiteService`) contract v2 (v1 + PDF attachment, backward compatible)
+### 3.2 Namespace `/nis` — RN app (`NIS-OnsiteService`) + CRM แชทตั๋ว contract v2 (v1 + ไฟล์แนบ, backward compatible)
 
 - handshake auth: `{ token (JWT coreapi), cmpid, fullName }` — ไม่ผ่าน = ปฏิเสธตอน connect
 - client→server: `nis:chat:join` / `nis:chat:leave` `{ ticketId }` ·
@@ -98,9 +98,13 @@ Socket.IO path = `/socketionode` (ตรงกับ client ฝั่ง React) 
 - server→client: `nis:chat:message` `{ id, ticketId, sender, senderName, text, attachmentUrl, attachmentName, attachmentType, at }`
   (attachment* เป็น `null` เมื่อไม่มีไฟล์แนบ) · `nis:notify` `{ type, ticketId, title, body, action, status, at }` (`action`/`status` ใช้กับ type `ticket_update`)
 - ห้อง: `nischat_{cmpid}_{ticketId}` · `nisuser_{cmpid}_{userlogin}` (auto-join ตอน connect)
-- อัปโหลดไฟล์แนบ (PDF เท่านั้น) ก่อนส่ง: `POST /api/nis/chat/:ticketId/upload` (`nisauth`, multipart
-  field `file` + `cmpid`) → `{ ok, url, fileName }` แล้วค่อยส่ง `attachmentUrl`/`attachmentName` ผ่าน
-  `nis:chat:send` — เก็บไฟล์ที่ `uploads/{cmpid}/nischat/{ticketId}/{uuid}.pdf`
+- อัปโหลดไฟล์แนบก่อนส่ง: `POST /api/nis/chat/:ticketId/upload` (`nisauth`, multipart
+  field `file` + `cmpid`) → `{ ok, url, fileName }` แล้วค่อยส่ง `attachmentUrl`/`attachmentName`/`attachmentType` ผ่าน
+  `nis:chat:send` — เก็บไฟล์ที่ `uploads/{cmpid}/nischat/{ticketId}/{uuid}{ext}`
+  - ชนิดที่รับ (allowlist `ALLOWED_ATTACHMENT_TYPES` ใน `nis.routes.js`, ≤ 20MB): pdf, jpg, jpeg, png, gif, webp,
+    doc, docx, xls, xlsx, ppt, pptx, txt, csv — **ห้ามเพิ่ม html/svg/js** (ไฟล์เสิร์ฟจากโฮสต์เดียวกับ API)
+  - allowlist เดียวกันอยู่ที่ CRM `src/utils/nis-chat-attachment.ts` — แก้ต้องแก้คู่กัน
+  - `attachmentType` ถูกตัดเหลือ 50 ตัวอักษร → client แยกรูป/ไฟล์ด้วยนามสกุลเป็น fallback
 - `sender` มาจาก JWT (`decoded.sub`) เท่านั้น — **ห้ามรับผู้ส่งจาก payload ของ client**
 - ผู้ส่งได้ผลผ่าน `ack` ไม่ echo กลับ (ใช้ `socket.to(room)` ไม่ใช่ `nis.to(room)`)
 - ทุกอย่างของ NIS อยู่ใน `src/sockets/nis.namespace.js` — ห้ามเอา logic NIS ไปปนใน default namespace
@@ -148,7 +152,10 @@ Socket.IO path = `/socketionode` (ตรงกับ client ฝั่ง React) 
   `FB_VERIFY_TOKEN`, `FB_PAGE_ACCESS_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_VERIFY_TOKEN`,
   `WHATSAPP_PHONE_NUMBER_ID`, `SHOPEE_SECRET`, `CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URI`, `REFRESH_TOKEN`,
   `NIS_CHAT_PUBLIC_BASE_URL` (ใหม่ — optional, override โฮสต์สาธารณะของไฟล์แนบแชท NIS PDF,
-  ไม่ตั้ง = fallback `https://api.nisolution.co.th` เหมือนของเดิม; **ยังไม่ได้ตั้งบน server จริง**)
+  ไม่ตั้ง = fallback `https://api.nisolution.co.th` เหมือนของเดิม; **ยังไม่ได้ตั้งบน server จริง**),
+  `NIS_COREAPI_URL` (ใหม่ — optional, base URL coreapi สำหรับ push แจ้งแชท NIS
+  `POST /api/nis/push/chat-message` ใช้ `NIS_INTERNAL_SECRET` เดียวกัน; ไม่ตั้ง = `https://api.nisolution.co.th`,
+  ไม่มี secret = ไม่ส่ง push)
 - ถ้าเพิ่ม env ใหม่: ต้องบอกผู้ใช้ให้ไปตั้งบน server ด้วย และเขียน fallback/ปิดฟีเจอร์ให้ปลอดภัยเมื่อไม่ได้ตั้ง
   (ดูตัวอย่าง `NIS_INTERNAL_SECRET` → ถ้าไม่ตั้ง endpoint ตอบ 503 ไม่ใช่เปิดโล่ง)
 

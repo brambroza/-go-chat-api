@@ -55,10 +55,11 @@ async function getChatHistory(req, res) {
 }
 
 /**
- * POST /api/nis/chat/:ticketId/upload — อัปโหลดไฟล์แนบ PDF สำหรับแชท NIS (nisauth)
- * multipart/form-data: field "file" (PDF เท่านั้น, กรองที่ multer fileFilter ใน nis.routes.js แล้ว),
+ * POST /api/nis/chat/:ticketId/upload — อัปโหลดไฟล์แนบสำหรับแชท NIS (nisauth)
+ * multipart/form-data: field "file" (รูป / PDF / เอกสาร Office / txt / csv — กรองที่ multer
+ * fileFilter ใน nis.routes.js แล้ว),
  * field "cmpid" (text field — ต้องส่งมาด้วยเพราะ token coreapi ยังไม่มี claim cmpid)
- * บันทึกไฟล์ที่ uploads/{cmpid}/nischat/{ticketId}/{uuid}.pdf แล้วคืน url ให้ client เอาไปส่งต่อ
+ * บันทึกไฟล์ที่ uploads/{cmpid}/nischat/{ticketId}/{uuid}{ext} แล้วคืน url ให้ client เอาไปส่งต่อ
  * ผ่าน nis:chat:send (attachmentUrl) — endpoint นี้ไม่บันทึกข้อความแชทเอง
  * @returns {{ok:true,url:string,fileName:string}}
  */
@@ -72,11 +73,11 @@ async function uploadChatAttachment(req, res) {
       return res.status(400).json({ message: "ticketId and cmpid are required" });
     }
     if (req.fileValidationError) {
-      // ไฟล์ถูก multer fileFilter ปฏิเสธไปแล้ว (ไม่ใช่ PDF) — ไม่มี req.file ให้ลบ
+      // ไฟล์ถูก multer fileFilter ปฏิเสธไปแล้ว (ชนิดไฟล์ไม่อยู่ใน allowlist) — ไม่มี req.file ให้ลบ
       return res.status(400).json({ message: req.fileValidationError });
     }
     if (!req.file) {
-      return res.status(400).json({ message: "file is required (field name: file, PDF only)" });
+      return res.status(400).json({ message: "file is required (field name: file)" });
     }
 
     const destDir = path.join(UPLOAD_VOLUME_BASE, cmpid, "nischat", ticketId);
