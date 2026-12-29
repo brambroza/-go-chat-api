@@ -4,11 +4,13 @@
 //   POST /api/service/zabbix
 //   ป้องกันด้วย header x-zabbix-secret = ZABBIX_WEBHOOK_SECRET (env · ไม่ตั้ง = ปิดใช้งาน 503)
 //   อ้างลูกค้าด้วย customerCode ตรง ๆ — ไม่ผูก LINE userId และไม่ push ข้อความหาลูกค้า
+//   แจ้งกลุ่ม LINE ทีม service ด้วย sendLineToTeamSevice (ตัวเดียวกับเคสจาก LIFF)
 //   กันเคสซ้ำด้วย eventId ที่ฝั่ง SP (dbo.setServiceFormZabbix) — ยิงซ้ำได้ผลเดิม
 // ---------------------------------------------------------------------------
 const crypto = require("crypto");
 const { connectDB, sql } = require("../config/database");
 const { getIO } = require("../utils/socket");
+const { sendLineToTeamSevice } = require("./line.constroller");
 
 const MAX_EVENT_ID_LEN = 50;
 const MAX_CUSTOMER_CODE_LEN = 30;
@@ -244,9 +246,19 @@ exports.createZabbixCase = async (req, res) => {
       description,
     });
 
+    // แจ้งกลุ่ม LINE ทีม service (Flex + mention ผู้ดูแลเคส) เหมือนเคสจาก LIFF
+    // ฟังก์ชันนี้จับ error เองแล้วคืน false — ส่งไม่ผ่านไม่ทำให้ request ล้ม (เคสถูกสร้างแล้ว)
+    let teamNotified = false;
+    try {
+      teamNotified = (await sendLineToTeamSevice(String(row.ProblemId), description)) === true;
+    } catch (err) {
+      console.error("zabbix sendLineToTeamSevice error:", err?.message || err);
+    }
+
     return res.json({
       success: true,
       created: true,
+      teamNotified,
       ticket: row.ProblemId,
       taskNo: row.TaskNo,
       priority,

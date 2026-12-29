@@ -2512,6 +2512,9 @@ async function sendLineToTeamSevice(TaskNoNew, description) {
   }
 }
 
+// ใช้ซ้ำจาก zabbix.controller.js — เคสจาก Zabbix แจ้งกลุ่มทีม service แบบเดียวกับเคสจาก LIFF
+exports.sendLineToTeamSevice = sendLineToTeamSevice;
+
 async function sendLineToTeamSeviceReply(TaskNoNew, description) {
   try {
     let LINE_OA_CHANNEL_ACCESS_TOKEN = "";
